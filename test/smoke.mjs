@@ -332,15 +332,12 @@ console.log('case 1  ok  Config: the form and the state document are separate')
   const { service, dispose } = mount()
   try {
     const envelope = await service.run('shimmed', { x: 'hi' })
-    assert.equal(envelope.status, 'ok')
-    const inner = JSON.parse(envelope.result)
-    assert.deepEqual(inner, { status: 'ok', result: { echo: 'hi' } })
+    assert.deepEqual(envelope, { status: 'ok', result: { echo: 'hi' } }, 'the skill envelope is not wrapped again')
 
     const failed = await service.run('shimmed', { fail: true })
-    assert.equal(failed.status, 'ok', 'a skill-level error is still a successful run')
-    const innerError = JSON.parse(failed.result)
-    assert.equal(innerError.status, 'error')
-    assert.equal(innerError.code, 'exploded')
+    assert.equal(failed.status, 'error', 'a skill-level error keeps its error status')
+    assert.equal(failed.code, 'exploded')
+    assert.equal(failed.error, 'boom')
     console.log('case 6b ok  shared shell-skills resolve _envelope through the runner shim')
   } finally {
     dispose()
@@ -380,7 +377,12 @@ console.log('case 1  ok  Config: the form and the state document are separate')
     assert.equal(bare.result, '(skill "no-usage" declares no usage)')
 
     const ran = await tool.execute({ skill: 'runner', arguments: { x: 'tool' } }, exec)
-    assert.equal(JSON.parse(ran.result).result.echo, 'seen:tool')
+    assert.equal(ran.status, 'ok')
+    assert.equal(JSON.parse(ran.result).echo, 'seen:tool', 'tool output has exactly one envelope')
+
+    const failed = await tool.execute({ skill: 'shimmed', arguments: { fail: true } }, exec)
+    assert.equal(failed.status, 'error', 'a skill-level error is surfaced by the tool')
+    assert.equal(JSON.parse(failed.result).code, 'exploded')
 
     const disabled = await tool.execute({ action: 'disable', name: 'runner' }, exec)
     assert.equal(JSON.parse(disabled.result).status, 'disable')

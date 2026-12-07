@@ -85,7 +85,7 @@ except ImportError:
     from core.tools.envelope import ok, error
 ```
 
-本插件没有 `core` 包，所以运行器在加载技能前把 `lib/shims/` 放进 `sys.path`，让第一条导入命中内置垫片；返回的 JSON 信封与 `core.tools.envelope` 完全一致。技能目录自带的 `_envelope.py` 仍然优先。
+本插件没有 `core` 包，所以运行器在加载技能前把 `lib/shims/` 放进 `sys.path`，让第一条导入命中内置垫片；垫片返回 dict 信封（与移动端一致），runner 在进程边界统一序列化为 JSON，并透传技能自身信封，避免重复包裹。技能目录自带的 `_envelope.py` 仍然优先。
 
 ## 与 dsh-inject-context 对接
 

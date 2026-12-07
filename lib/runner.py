@@ -6,11 +6,12 @@ Usage:
 
 The entry module is loaded as a package so relative imports inside the skill
 folder (`from ._impl import ...`) resolve, exactly like shell-tool's in-process
-import. Anything the skill prints is redirected to stderr; stdout carries one
-JSON envelope:
+import. Anything the skill prints is redirected to stderr; stdout carries exactly
+one canonical JSON envelope (the skill's own envelope is passed through, never
+wrapped a second time):
 
-    {"status": "ok", "result": <json-or-string>}
-    {"status": "error", "message": "..."}
+    {"status": "ok", "result": <json>}
+    {"status": "error", "error": "...", "code": "..."}
 
 The process always exits 0 for a skill-level failure so the Host can read the
 envelope; a non-zero exit means the interpreter itself failed.
@@ -67,6 +68,27 @@ def _jsonable(value):
         return str(value)
 
 
+def _canonical_envelope(value):
+    """Return a skill's own canonical envelope when it produced one.
+
+    Shared shell skills are written for shell-tool/mobile runtimes: some return
+    a JSON string from their ``_envelope`` shim, others return the dict directly.
+    The runner owns the process boundary, so it must normalize both into exactly
+    one envelope instead of wrapping the skill envelope as ordinary data.
+    """
+    candidate = value
+    if isinstance(candidate, str):
+        text = candidate.strip()
+        if text.startswith("{") and text.endswith("}"):
+            try:
+                candidate = json.loads(text)
+            except (TypeError, ValueError):
+                return None
+    if isinstance(candidate, dict) and candidate.get("status") in ("ok", "error"):
+        return candidate
+    return None
+
+
 def main() -> None:
     # Node reads these pipes as UTF-8 regardless of the Windows console default.
     try:
@@ -103,7 +125,9 @@ def main() -> None:
         if not callable(run):
             raise AttributeError("skill entry is missing run(arguments)")
         result = run(arguments)
-        payload = {"status": "ok", "result": _jsonable(result)}
+        payload = _canonical_envelope(result)
+        if payload is None:
+            payload = {"status": "ok", "result": _jsonable(result)}
     except BaseException as error:  # noqa: BLE001 - the envelope owns every failure
         traceback.print_exc(file=sys.stderr)
         payload = {"status": "error", "message": f"{type(error).__name__}: {error}"}

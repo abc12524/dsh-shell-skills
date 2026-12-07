@@ -13,14 +13,16 @@ identical to `core/tools/envelope.py`.
 """
 from __future__ import annotations
 
-import json
-
-
 def ok(result=None):
-    """Build the success envelope; `result` should be a dict."""
+    """Build the success envelope; `result` should be a dict.
+
+    DSH's runner consumes Python objects and emits the single JSON envelope at
+    the process boundary. Returning a dict here (like the mobile runtime) keeps
+    skills from being wrapped twice by the runner.
+    """
     if result is None:
         result = {}
-    return json.dumps({"status": "ok", "result": result}, ensure_ascii=False)
+    return {"status": "ok", "result": result}
 
 
 def error(message, code=None, **extra):
@@ -31,7 +33,7 @@ def error(message, code=None, **extra):
     for key, value in extra.items():
         if value is not None:
             payload[key] = value
-    return json.dumps(payload, ensure_ascii=False)
+    return payload
 
 
 def is_error(value):
@@ -42,5 +44,5 @@ def is_error(value):
 def passthrough(result):
     """Pass a canonical envelope through; anything else becomes an error."""
     if isinstance(result, dict):
-        return json.dumps(result, ensure_ascii=False)
+        return result
     return error("unexpected payload", code="bad_response")
