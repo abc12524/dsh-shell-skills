@@ -128,6 +128,10 @@ except ImportError:
 - **动作带时间戳**：卡片写入 `at`；Host 遇到超过 10 分钟的动作直接标记完成（`expired`），不会在几小时后重放旧意图。
 - **卡片 30 秒兜底**：点按后最多显示"处理中" 30 秒；Host 通过 `lastActionId` 确认时提前解除，Host 不在/请求卡住时自动恢复。旧版本写入的、没有 `at` 的动作一律视为过期，不会把卡片永久钉在"处理中"。
 
+**等待期间卡片会自己核对结果**：卡片正常靠 `settings/document-updated` 推送刷新，但推送可能丢（页面在插件挂载前就打开着、describe 请求和每次状态写入触发的 profile reconcile 撞车）。所以只要有动作在等，卡片每秒调用一次 `configForms.describe().load()` 重读 profile，直到 `lastActionId` 命中；`pendingAction` 也不再能"无人生还"——它超过新鲜期（2 分钟）时卡片会自己重绘一次，把转圈收掉。以前这两种情况都只能靠刷新页面/重启 harness 解决。
+
+**读仓库的动作先保存表单**：`刷新远程列表` 和 `下载` 都按"已保存"的仓库配置执行，所以卡片在排队前会先把暂存的 `hubBase`/`hubRepo`/`hubBranch` 提交；否则刚填完 Gitea 地址就点刷新，用的还是旧地址（而卡片上的来源标签已经显示成新地址）。
+
 如果确实需要手动清理，删掉 profile 的 `cordis.patch.yml` 里 `dsh-shell-skills-state` 块的 `pendingAction` 字段并重启即可。
 
 ## 安全

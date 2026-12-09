@@ -459,25 +459,53 @@ console.log('case 1  ok  Config: the form and the state document are separate')
   assert.equal(typeof definition.factory, 'function')
 
   const jsx = (type, props) => ({ type, props })
+  const formInstances = []
   class FakeFormModel {
     constructor(scope, specs) {
       this.scope = scope
       this.specs = new Map(specs.map((spec) => [spec.field, spec]))
       this.values = {}
+      this.dirty = false
+      this.failed = false
+      this.saving = false
+      this.saves = 0
+      formInstances.push(this)
     }
     bind(project) {
       this.project = project
-      return { set: () => {}, get: () => this.project() }
+      let renders = 0
+      return {
+        set: () => { renders += 1 },
+        get: () => this.project(),
+        renders: () => renders,
+      }
     }
     shell() {
-      return { available: true, writable: true, dirty: false, invalid: false, saving: false, failed: false }
+      return {
+        available: true,
+        writable: true,
+        dirty: this.dirty,
+        invalid: false,
+        saving: this.saving,
+        failed: this.failed,
+      }
+    }
+    async save() {
+      this.saves += 1
+      this.dirty = false
+      this.failed = false
     }
     field(field) {
       const spec = this.specs.get(field)
       return { text: spec ? spec.format(this.values[field]) : '', overridden: false, invalid: false }
     }
     actions() {
-      return { edit: () => {}, resetField: () => {}, save: () => {}, discard: () => {} }
+      return {
+        edit: () => {},
+        resetField: () => {},
+        save: () => { void this.save() },
+        discard: () => {},
+      }
     }
     dispose() {}
   }
@@ -515,6 +543,17 @@ console.log('case 1  ok  Config: the form and the state document are separate')
   const mutations = []
   const snapshot = { status: 'ready', writable: true, revision: 3, value: {} }
   const stateSnapshot = { status: 'ready', writable: true, revision: 7, value: {} }
+  /** Filled in by the test to make the next mirror reload look like a Host ack. */
+  let ackOnReload
+  const reloads = []
+  const mirror = {
+    load: async () => {
+      reloads.push(Date.now())
+      if (ackOnReload === undefined) return
+      stateSnapshot.value = { ...stateSnapshot.value, lastActionId: ackOnReload }
+      ackOnReload = undefined
+    },
+  }
   const makeScope = (snap) => ({
     getSnapshot: () => snap,
     subscribe: () => () => {},
@@ -541,6 +580,7 @@ console.log('case 1  ok  Config: the form and the state document are separate')
         assert.equal(ns, 'dsh-shell-skills-state')
         return stateScope
       },
+      describe: () => mirror,
       whileServed: (keys, cb) => {
         assert.deepEqual(keys, ['dsh-shell-skills', 'dsh-shell-skills-state'])
         return cb()
@@ -742,7 +782,47 @@ console.log('case 1  ok  Config: the form and the state document are separate')
   assert.equal(action.type, 'remove')
   assert.equal(action.name, 'demo')
   assert.ok(action.id.length > 0)
-  console.log('case 9  ok  the card registers and writes a fresh pendingAction')
+  assert.equal(store.get().busy, true, 'the card shows the wait while the action is unacknowledged')
+
+  // A missed `settings/document-updated` push must not pin the card. While the
+  // action is unacknowledged the card polls the profile itself, so the ack is
+  // observed even though this scope never notifies its subscribers — the case
+  // that used to need a page or DSH restart.
+  ackOnReload = action.id
+  const beforePoll = reloads.length
+  await new Promise((resolve) => setTimeout(resolve, 1300))
+  assert.ok(reloads.length > beforePoll, 'a waiting card re-reads the profile from the Host')
+  assert.equal(store.get().busy, false, 'the poll retires the wait without a push event')
+  assert.equal(stateSnapshot.value.lastActionId, action.id)
+
+  // An unacknowledged action must not spin forever. When its freshness window
+  // runs out the card re-renders on its own — no push, no Host, no reload.
+  const PENDING_FRESH_MS = 120000
+  stateSnapshot.value = {
+    lastActionId: action.id,
+    pendingAction: JSON.stringify({
+      id: 'ghost',
+      type: 'refreshRemote',
+      at: Date.now() - PENDING_FRESH_MS + 400,
+    }),
+  }
+  const beforeWake = store.renders()
+  assert.equal(store.get().busy, true, 'a fresh queued action still shows the wait')
+  await new Promise((resolve) => setTimeout(resolve, 800))
+  assert.ok(store.renders() > beforeWake, 'the card wakes itself when the queued action ages out')
+  assert.equal(store.get().busy, false, 'the spinner does not outlive the freshness window')
+
+  // A hub read flushes a staged repository edit first, so a refresh clicked
+  // right after typing the Gitea URL uses that URL, not the saved one.
+  const form = formInstances[0]
+  form.dirty = true
+  const beforeDirty = mutations.length
+  await injected.runAction('refreshRemote')
+  assert.equal(form.saves, 1, 'the staged form is saved before the hub is read')
+  assert.equal(form.dirty, false)
+  assert.equal(mutations.length, beforeDirty + 1, 'the action is queued after the save')
+  assert.equal(JSON.parse(mutations.at(-1).ops[0].value).type, 'refreshRemote')
+  console.log('case 9  ok  the card registers, polls for the ack, and saves before a hub read')
 }
 
 // ---------------------------------------------------------------------------
