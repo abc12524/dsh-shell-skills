@@ -44,7 +44,7 @@ def run(arguments: dict):
 - 文件夹名建议与 `# skill:` 名称一致；入口固定 `skill.py`。
 - 助手模块放同目录、以 `_` 开头，用相对导入：`from ._impl import ...`。
 - `run(arguments)` 返回 str / dict / list；str 直接作为结果，其余 JSON 序列化。
-- 每次执行都会在 `arguments` 里多带一项 `_ctx: {"session_id": "<会话 id>"}`（与 shell-tool 的 `skill_tool.py` 同名字段）。skill 拿不到 harness 的进程内状态，这是它唯一能标明"我在哪个会话里"的方式：`nohup_run` 用它把完成事件写进 `$NOHUP_RUN_HOME/inbox/<session_id>.jsonl`，`dsh-inject-context` 再按同一个名字取回并注入。没有会话 id 时不写 `_ctx`，由 skill 自己决定退化行为。
+- 只有 `ctxSkills`（配置，默认 `["nohup_run"]`）里的 skill 会在 `arguments` 里多带一项 `_ctx: {"session_id": "<会话 id>"}`（与 shell-tool 的 `skill_tool.py` 同名字段）；其余 skill 拿到的参数与模型发来的完全一致。skill 拿不到 harness 的进程内状态，`_ctx` 是它唯一能标明"我在哪个会话里"的方式：`nohup_run` 用它把完成事件写进 `$NOHUP_RUN_HOME/inbox/<session_id>.jsonl`，`dsh-inject-context` 再按同一个名字取回并注入。没有会话 id 时不写 `_ctx`，由 skill 自己决定退化行为。新技能需要回传就把它加进 `ctxSkills`，不必改代码。
 - `status: disable` 仍在注册表中、仍可按名称执行，只是不进 `list()` 披露。
 - `config.json` 与 `*.conf` 在重装时保留；`config.example.json` 会自动复制为 `config.json`。
 

@@ -826,10 +826,14 @@ console.log('case 1  ok  Config: the form and the state document are separate')
 }
 
 // ---------------------------------------------------------------------------
-// Case 10 — the calling session rides every run as `_ctx.session_id`.
+// Case 10 — the calling session rides only the listed skills as `_ctx.session_id`.
 // ---------------------------------------------------------------------------
 
 {
+  await writeSkill('nohup_run', {
+    description: 'echoes its arguments back',
+    body: 'def run(arguments):\n    return {"args": arguments}\n',
+  })
   await writeSkill('echo-args', {
     description: 'echoes its arguments back',
     body: 'def run(arguments):\n    return {"args": arguments}\n',
@@ -840,20 +844,28 @@ console.log('case 1  ok  Config: the form and the state document are separate')
   const tool = mounted.ctx.registered[0]
   try {
     const exec = { signal: new AbortController().signal, agent: { id: 'session-42' } }
-    const ran = await tool.execute({ skill: 'echo-args', arguments: { x: 1 } }, exec)
+    const ran = await tool.execute({ skill: 'nohup_run', arguments: { x: 1 } }, exec)
     const payload = JSON.parse(ran.result).args
     assert.deepEqual(payload._ctx, { session_id: 'session-42' }, 'the session id is stamped as _ctx.session_id')
     assert.equal(payload.x, 1, "the model's own arguments pass through untouched")
 
     // Same option through the service, which is what another plugin would call.
-    const direct = await mounted.service.run('echo-args', { y: 2 }, { sessionId: 'session-7' })
+    const direct = await mounted.service.run('nohup_run', { y: 2 }, { sessionId: 'session-7' })
     assert.deepEqual(direct.result.args._ctx, { session_id: 'session-7' }, 'the service honours the same option')
+
+    // A skill outside `ctxSkills` never sees `_ctx`, even with a live session:
+    // its arguments stay exactly as the model sent them, so a strict allow-list
+    // inside the skill cannot trip over the reserved key.
+    const plain = await tool.execute({ skill: 'echo-args', arguments: { k: 1 } }, exec)
+    const plainArgs = JSON.parse(plain.result).args
+    assert.equal('_ctx' in plainArgs, false, 'an unlisted skill is not stamped')
+    assert.deepEqual(plainArgs, { k: 1 }, 'an unlisted skill gets its arguments byte-for-byte')
 
     // No session → no `_ctx`: a skill must not be told about a session that
     // does not exist, and `nohup_run` must fall back to its own default file.
-    const none = await mounted.service.run('echo-args', { z: 3 })
+    const none = await mounted.service.run('nohup_run', { z: 3 })
     assert.equal('_ctx' in none.result.args, false, 'without a session, no _ctx is invented')
-    console.log('case 10 ok  the calling session is stamped as _ctx.session_id, and only when there is one')
+    console.log('case 10 ok  only listed skills are stamped with _ctx, and only when there is a session')
   } finally {
     mounted.dispose()
   }
