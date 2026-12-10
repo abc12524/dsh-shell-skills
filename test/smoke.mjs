@@ -826,6 +826,40 @@ console.log('case 1  ok  Config: the form and the state document are separate')
 }
 
 // ---------------------------------------------------------------------------
+// Case 10 — the calling session rides every run as `_ctx.session_id`.
+// ---------------------------------------------------------------------------
+
+{
+  await writeSkill('echo-args', {
+    description: 'echoes its arguments back',
+    body: 'def run(arguments):\n    return {"args": arguments}\n',
+  })
+  const mounted = mount()
+  // The tool is registered after the dynamic `@deepseek-ai/dsh-tools` import.
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  const tool = mounted.ctx.registered[0]
+  try {
+    const exec = { signal: new AbortController().signal, agent: { id: 'session-42' } }
+    const ran = await tool.execute({ skill: 'echo-args', arguments: { x: 1 } }, exec)
+    const payload = JSON.parse(ran.result).args
+    assert.deepEqual(payload._ctx, { session_id: 'session-42' }, 'the session id is stamped as _ctx.session_id')
+    assert.equal(payload.x, 1, "the model's own arguments pass through untouched")
+
+    // Same option through the service, which is what another plugin would call.
+    const direct = await mounted.service.run('echo-args', { y: 2 }, { sessionId: 'session-7' })
+    assert.deepEqual(direct.result.args._ctx, { session_id: 'session-7' }, 'the service honours the same option')
+
+    // No session → no `_ctx`: a skill must not be told about a session that
+    // does not exist, and `nohup_run` must fall back to its own default file.
+    const none = await mounted.service.run('echo-args', { z: 3 })
+    assert.equal('_ctx' in none.result.args, false, 'without a session, no _ctx is invented')
+    console.log('case 10 ok  the calling session is stamped as _ctx.session_id, and only when there is one')
+  } finally {
+    mounted.dispose()
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Cleanup
 // ---------------------------------------------------------------------------
 
